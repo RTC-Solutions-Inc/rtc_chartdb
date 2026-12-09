@@ -31,6 +31,7 @@ export const ColorLegendPanel: React.FC = () => {
     const legend = colorLegend ?? createEmptyColorLegend();
     const legendRef = useRef(legend);
     legendRef.current = legend;
+    const [editing, setEditing] = useState(false);
 
     const patchSection = useCallback(
         (
@@ -48,9 +49,31 @@ export const ColorLegendPanel: React.FC = () => {
         [updateColorLegend]
     );
 
+    const exitEdit = useCallback(() => {
+        setEditing(false);
+    }, []);
+
+    const startEdit = useCallback(() => {
+        if (colorLegendMinimized) {
+            setColorLegendMinimized(false);
+        }
+        setEditing(true);
+    }, [colorLegendMinimized, setColorLegendMinimized]);
+
+    const minimizePanel = useCallback(() => {
+        setEditing(false);
+        setColorLegendMinimized(true);
+    }, [setColorLegendMinimized]);
+
+    const expandPanel = useCallback(() => {
+        setColorLegendMinimized(false);
+    }, [setColorLegendMinimized]);
+
     if (!showColorLegend) {
         return null;
     }
+
+    const canEdit = !readonly;
 
     return (
         <div
@@ -62,34 +85,59 @@ export const ColorLegendPanel: React.FC = () => {
             onContextMenu={(event) => event.stopPropagation()}
         >
             <div className="overflow-hidden rounded-lg border border-white/10 bg-slate-950/80 shadow-lg backdrop-blur-sm">
-                <button
-                    type="button"
-                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm font-medium"
-                    aria-expanded={!colorLegendMinimized}
-                    aria-label={
-                        colorLegendMinimized
-                            ? t('color_legend.expand')
-                            : t('color_legend.minimize')
-                    }
-                    onClick={() =>
-                        setColorLegendMinimized(!colorLegendMinimized)
-                    }
-                >
-                    <span>{t('color_legend.title')}</span>
-                    {colorLegendMinimized ? (
-                        <ChevronUp className="size-4 shrink-0 text-slate-300" />
-                    ) : (
-                        <ChevronDown className="size-4 shrink-0 text-slate-300" />
+                <div
+                    className={cn(
+                        'flex items-center gap-1 px-2',
+                        editing ? 'py-2' : 'py-1.5'
                     )}
-                </button>
+                >
+                    <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
+                        {t('color_legend.title')}
+                    </span>
+                    {canEdit ? (
+                        <button
+                            type="button"
+                            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-slate-300 hover:bg-white/10 hover:text-slate-100"
+                            onClick={editing ? exitEdit : startEdit}
+                        >
+                            {editing
+                                ? t('color_legend.done')
+                                : t('color_legend.edit')}
+                        </button>
+                    ) : null}
+                    <button
+                        type="button"
+                        className="shrink-0 rounded p-1 text-slate-300 hover:bg-white/10 hover:text-slate-100"
+                        aria-expanded={!colorLegendMinimized}
+                        aria-label={
+                            colorLegendMinimized
+                                ? t('color_legend.expand')
+                                : t('color_legend.minimize')
+                        }
+                        onClick={
+                            colorLegendMinimized ? expandPanel : minimizePanel
+                        }
+                    >
+                        {colorLegendMinimized ? (
+                            <ChevronUp className="size-4" />
+                        ) : (
+                            <ChevronDown className="size-4" />
+                        )}
+                    </button>
+                </div>
                 {colorLegendMinimized ? null : (
-                    <div className="max-h-[40vh] space-y-2 overflow-y-auto px-2 pb-2">
+                    <div
+                        className={cn(
+                            'max-h-[40vh] overflow-y-auto px-2 pb-2',
+                            editing ? 'space-y-2' : 'space-y-1'
+                        )}
+                    >
                         {sectionKeys.map((key) => (
                             <ColorLegendSectionBlock
                                 key={key}
                                 title={t(`color_legend.${key}`)}
                                 section={legend[key]}
-                                readonly={!!readonly}
+                                editing={editing}
                                 onPatch={(patch) => patchSection(key, patch)}
                             />
                         ))}
@@ -103,7 +151,7 @@ export const ColorLegendPanel: React.FC = () => {
 interface ColorLegendSectionBlockProps {
     title: string;
     section: ColorLegendSection;
-    readonly: boolean;
+    editing: boolean;
     onPatch: (
         patch: (section: ColorLegendSection) => ColorLegendSection
     ) => void;
@@ -112,14 +160,14 @@ interface ColorLegendSectionBlockProps {
 const ColorLegendSectionBlock: React.FC<ColorLegendSectionBlockProps> = ({
     title,
     section,
-    readonly,
+    editing,
     onPatch,
 }) => {
     const { t } = useTranslation();
     const nextColor = nextUnusedColor(section.entries);
 
     const addEntry = () => {
-        if (!nextColor || readonly) {
+        if (!nextColor || !editing) {
             return;
         }
         onPatch((current) => ({
@@ -136,7 +184,10 @@ const ColorLegendSectionBlock: React.FC<ColorLegendSectionBlockProps> = ({
         <div>
             <button
                 type="button"
-                className="flex w-full items-center gap-1 rounded p-1 text-left text-xs font-medium text-slate-200 hover:bg-white/10"
+                className={cn(
+                    'flex w-full items-center gap-1 rounded text-left text-xs font-medium text-slate-200 hover:bg-white/10',
+                    editing ? 'p-1' : 'px-1 py-0.5'
+                )}
                 aria-expanded={!section.collapsed}
                 onClick={() =>
                     onPatch((current) => ({
@@ -153,34 +204,39 @@ const ColorLegendSectionBlock: React.FC<ColorLegendSectionBlockProps> = ({
                 <span>{title}</span>
             </button>
             {section.collapsed ? null : (
-                <div className="space-y-1 pl-1">
-                    {section.entries.map((entry) => (
-                        <ColorLegendEntryRow
-                            key={entry.id}
-                            entry={entry}
-                            readonly={readonly}
-                            usedColors={section.entries
-                                .filter((item) => item.id !== entry.id)
-                                .map((item) => item.color)}
-                            onChange={(next) =>
-                                onPatch((current) => ({
-                                    ...current,
-                                    entries: current.entries.map((item) =>
-                                        item.id === entry.id ? next : item
-                                    ),
-                                }))
-                            }
-                            onRemove={() =>
-                                onPatch((current) => ({
-                                    ...current,
-                                    entries: current.entries.filter(
-                                        (item) => item.id !== entry.id
-                                    ),
-                                }))
-                            }
-                        />
-                    ))}
-                    {readonly ? null : (
+                <div
+                    className={cn('pl-1', editing ? 'space-y-1' : 'space-y-0')}
+                >
+                    {section.entries.map((entry) =>
+                        editing ? (
+                            <ColorLegendEntryRow
+                                key={entry.id}
+                                entry={entry}
+                                usedColors={section.entries
+                                    .filter((item) => item.id !== entry.id)
+                                    .map((item) => item.color)}
+                                onChange={(next) =>
+                                    onPatch((current) => ({
+                                        ...current,
+                                        entries: current.entries.map((item) =>
+                                            item.id === entry.id ? next : item
+                                        ),
+                                    }))
+                                }
+                                onRemove={() =>
+                                    onPatch((current) => ({
+                                        ...current,
+                                        entries: current.entries.filter(
+                                            (item) => item.id !== entry.id
+                                        ),
+                                    }))
+                                }
+                            />
+                        ) : (
+                            <ColorLegendViewRow key={entry.id} entry={entry} />
+                        )
+                    )}
+                    {editing ? (
                         <button
                             type="button"
                             className="flex items-center gap-1 rounded p-1 text-xs text-slate-300 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
@@ -190,16 +246,38 @@ const ColorLegendSectionBlock: React.FC<ColorLegendSectionBlockProps> = ({
                             <Plus className="size-3.5" />
                             {t('color_legend.add')}
                         </button>
-                    )}
+                    ) : null}
                 </div>
             )}
         </div>
     );
 };
 
+const ColorLegendViewRow: React.FC<{ entry: ColorLegendEntry }> = ({
+    entry,
+}) => {
+    const { t } = useTranslation();
+
+    return (
+        <div className="flex items-center gap-1.5 px-1 py-0.5">
+            <div
+                className="size-3.5 shrink-0 rounded-sm border border-white/20"
+                style={{ backgroundColor: entry.color }}
+            />
+            <span
+                className={cn(
+                    'min-w-0 flex-1 truncate text-xs',
+                    entry.label ? 'text-slate-100' : 'text-slate-400'
+                )}
+            >
+                {entry.label || t('color_legend.meaning_placeholder')}
+            </span>
+        </div>
+    );
+};
+
 interface ColorLegendEntryRowProps {
     entry: ColorLegendEntry;
-    readonly: boolean;
     usedColors: string[];
     onChange: (entry: ColorLegendEntry) => void;
     onRemove: () => void;
@@ -207,7 +285,6 @@ interface ColorLegendEntryRowProps {
 
 const ColorLegendEntryRow: React.FC<ColorLegendEntryRowProps> = ({
     entry,
-    readonly,
     usedColors,
     onChange,
     onRemove,
@@ -229,7 +306,6 @@ const ColorLegendEntryRow: React.FC<ColorLegendEntryRowProps> = ({
         <div className="flex items-center gap-1.5">
             <ColorPicker
                 color={entry.color}
-                disabled={readonly}
                 popoverOnMouseDown={(event) => event.stopPropagation()}
                 popoverOnClick={(event) => event.stopPropagation()}
                 onChange={(color) => {
@@ -244,9 +320,8 @@ const ColorLegendEntryRow: React.FC<ColorLegendEntryRowProps> = ({
             />
             <input
                 value={draft}
-                disabled={readonly}
                 placeholder={t('color_legend.meaning_placeholder')}
-                className="h-7 min-w-0 flex-1 rounded border border-white/15 bg-white/10 px-2 text-xs text-slate-100 outline-none placeholder:text-slate-400 focus:border-white/40 disabled:opacity-60"
+                className="h-7 min-w-0 flex-1 rounded border border-white/15 bg-white/10 px-2 text-xs text-slate-100 outline-none placeholder:text-slate-400 focus:border-white/40"
                 onChange={(event) => setDraft(event.target.value)}
                 onBlur={(event) => commitLabel(event.currentTarget.value)}
                 onKeyDown={(event) => {
@@ -256,16 +331,14 @@ const ColorLegendEntryRow: React.FC<ColorLegendEntryRowProps> = ({
                     }
                 }}
             />
-            {readonly ? null : (
-                <button
-                    type="button"
-                    className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
-                    onClick={onRemove}
-                    aria-label={t('color_legend.remove')}
-                >
-                    <X className="size-3.5" />
-                </button>
-            )}
+            <button
+                type="button"
+                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
+                onClick={onRemove}
+                aria-label={t('color_legend.remove')}
+            >
+                <X className="size-3.5" />
+            </button>
         </div>
     );
 };

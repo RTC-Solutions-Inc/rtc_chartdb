@@ -542,6 +542,8 @@ export const es: LanguageTranslation = {
             minimize: 'Minimize legend',
             expand: 'Expand legend',
             remove: 'Remove',
+            edit: 'Edit',
+            done: 'Done',
         },
 
         table_node_context_menu: {
